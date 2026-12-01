@@ -1,0 +1,13 @@
+# Keep personal images, recordings, and local files out of this code snapshot.
+/photos/
+/private/
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.webp
+*.gif
+*.mp4
+*.mov
+.DS_Store
+Thumbs.db
