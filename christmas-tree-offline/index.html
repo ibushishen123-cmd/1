@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; media-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; media-src blob:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="description" content="Interactive 3D GPU Particle Christmas Tree · Volumetric Stardust, Real Physics Fireworks & Nebula" />
@@ -576,6 +576,12 @@
       .panel { width: calc(100vw - 32px); max-width: 310px; }
       .gesture-box { width: 124px; }
     }
+    #recording-status { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:50; padding:10px 16px; border-radius:20px; background:#191523; color:#ffe0a3; font-size:14px; max-width:90%; text-align:center; }
+    #recording-status[hidden], #downloadVideo[hidden] { display:none; }
+    #downloadVideo { color:#ffe0a3; display:block; padding:12px 0; font-size:14px; }
+    .record-options { display:grid; gap:10px; font-size:14px; }
+    .record-options select { background:#20182c; color:white; padding:8px; border:1px solid #716544; border-radius:8px; }
+    #btnRecord.recording { background:#8a2638; color:white; }
   </style>
 </head>
 <body>
@@ -618,10 +624,18 @@
       <button class="pill-btn hide-in-zen mob-secondary" id="btnPhotos" title="Hang Polaroid Photos on Tree">📷 Photos</button>
       <button class="pill-btn hide-in-zen mob-secondary" id="btnMusic" title="Play Christmas Music Box">🎵 Music</button>
       <button class="pill-btn hide-in-zen" id="btnTogglePanel" title="Customize Theme & Text">🎨 Style</button>
+      <button class="pill-btn" id="btnRecord" title="在本机录制并下载视频">🎥 导出视频</button>
       <button class="pill-btn" id="btnZen" title="Hide UI for Clean Recording (H)">👁️</button>
     </div>
 
     <div class="panel hidden" id="controlPanel">
+      <div class="record-options">
+        <div class="section-label">导出视频 · 仅保存到本机</div>
+        <label>录制时长 <select id="recordDuration"><option value="15">15 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
+        <label><input id="recordMusic" type="checkbox" checked> 包含圣诞音乐</label>
+        <span>按窗口方向录制，最长边 1280 像素。录制时保持页面在前台；按钮不会进入视频。</span>
+        <a id="downloadVideo" hidden>再次保存刚录好的视频</a>
+      </div>
       <div class="mobile-quick-actions">
         <div class="section-label">Quick Actions</div>
         <div class="row-btns">
@@ -691,6 +705,7 @@
     </div>
   </div>
 
+  <div id="recording-status" role="status" aria-live="polite" hidden></div>
   <input type="file" id="photoInput" accept="image/*" multiple hidden />
 
 
@@ -2777,6 +2792,7 @@
           const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
           lastFrameTime = now;
           renderStep(dt);
+          if (recordingSession) drawRecordingFrame();
         }
         requestAnimationFrame(rafLoop);
       }
@@ -3044,6 +3060,7 @@
       const BGM_LABEL = 'Music Box';
       let bgmAudio = null;
       let audioCtx = null, musicPlaying = false, musicTimer = null, noteIndex = 0;
+      let recordingAudioBus = null;
       const MELODY = [
         [392, 1], [523.25, 1], [523.25, 0.5], [587.33, 0.5], [523.25, 0.5], [493.88, 0.5],
         [440, 1], [440, 1], [440, 1],
@@ -3069,6 +3086,7 @@
         gain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0008, now + durSec * 1.45);
         osc1.connect(gain); osc2.connect(g2); g2.connect(gain); gain.connect(audioCtx.destination);
+        if (recordingAudioBus) gain.connect(recordingAudioBus);
         osc1.start(now); osc2.start(now);
         osc1.stop(now + durSec * 1.5); osc2.stop(now + durSec * 1.5);
       }
@@ -3132,6 +3150,134 @@
         window.addEventListener('pointerdown', unlockBgmOnce, { once: true });
         window.addEventListener('keydown', unlockBgmOnce, { once: true });
       }
+
+      // Local video export. No camera, microphone, network or upload is used.
+      let recordingSession = null, recordedVideoUrl = null;
+      const recordBtn = document.getElementById('btnRecord');
+      const recordStatus = document.getElementById('recording-status');
+      const videoDownload = document.getElementById('downloadVideo');
+      function videoStatus(text) { recordStatus.hidden = false; recordStatus.textContent = text; }
+      function drawExportText(ctx, element) {
+        const style = getComputedStyle(element), rect = element.getBoundingClientRect();
+        if (!element.textContent || !rect.width || style.display === 'none') return;
+        ctx.save(); ctx.font = style.font; ctx.fillStyle = style.color;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.shadowColor = THEMES[currentThemeKey].accent; ctx.shadowBlur = 10;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = style.letterSpacing;
+        const lines = []; let line = '';
+        for (const char of element.textContent) {
+          if (char === '\n' || ctx.measureText(line + char).width > rect.width) { lines.push(line); line = char === '\n' ? '' : char; }
+          else line += char;
+        }
+        lines.push(line);
+        const height = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+        lines.forEach((text, i) => ctx.fillText(text, rect.left + rect.width / 2, rect.top + i * height, rect.width));
+        ctx.restore();
+      }
+      function drawRecordingFrame() {
+        const session = recordingSession;
+        if (!session) return;
+        const {ctx, canvas, width, height} = session;
+        ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+        ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+        const colors = THEMES[currentThemeKey].bgCss.match(/#[0-9a-f]{6}/gi);
+        const bg = ctx.createRadialGradient(width*.5, height*.41, 0, width*.5, height*.41, Math.max(width,height)*.75);
+        colors.forEach((color,i)=>bg.addColorStop(i/(colors.length-1),color));
+        ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+        for (const layer of [fwBackCanvas, glCanvas, fwFrontCanvas, ovCanvas]) ctx.drawImage(layer,0,0,width,height);
+        const scrim=ctx.createLinearGradient(0,height*.72,0,height);
+        scrim.addColorStop(0,'rgba(2,3,8,0)');scrim.addColorStop(.56,'rgba(2,3,8,.72)');scrim.addColorStop(1,'rgba(2,3,8,.96)');
+        ctx.fillStyle=scrim;ctx.fillRect(0,height*.72,width,height*.28);
+        ctx.globalAlpha = Number(getComputedStyle(greetingEl).opacity);
+        for (const id of ['eyebrowDisplay','titleDisplay','subDisplay','signDisplay']) drawExportText(ctx,document.getElementById(id));
+        ctx.globalAlpha = 1;
+        // Include the selected local photo when the photo viewer is open.
+        if (photoModal.classList.contains('show') && modalImg.complete && modalImg.naturalWidth) {
+          ctx.fillStyle='rgba(0,0,0,.78)';ctx.fillRect(0,0,width,height);
+          const scale=Math.min(width*.72/modalImg.naturalWidth,height*.64/modalImg.naturalHeight);
+          const iw=modalImg.naturalWidth*scale, ih=modalImg.naturalHeight*scale;
+          const x=(width-iw)/2,y=(height-ih)/2;
+          ctx.fillStyle='#fff9ed';ctx.fillRect(x-12,y-12,iw+24,ih+54);
+          ctx.drawImage(modalImg,x,y,iw,ih);
+          ctx.fillStyle='#302718';ctx.font='16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+          ctx.fillText(modalCaption.textContent,width/2,y+ih+23,iw);
+        }
+      }
+      function finishRecording() {
+        if (!recordingSession) return;
+        const session=recordingSession;
+        if (session.recorder.state !== 'inactive') session.recorder.stop();
+      }
+      function cleanupRecording(session) {
+        clearInterval(session.timer);
+        session.stream.getTracks().forEach(track=>track.stop());
+        recordingAudioBus=null;
+        recordingSession=null;
+        recordBtn.classList.remove('recording');recordBtn.textContent='🎥 导出视频';
+        document.getElementById('recordDuration').disabled=false;
+        document.getElementById('recordMusic').disabled=false;
+        if (session.startedMusic && musicPlaying) toggleMusic();
+      }
+      async function startVideoRecording() {
+        if (recordingSession) { finishRecording(); return; }
+        if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+          videoStatus('当前浏览器不支持录制，请使用电脑 Chrome 或 Edge。');return;
+        }
+        recordBtn.disabled=true;
+        let session;
+        try {
+          const canvas=document.createElement('canvas');
+          const factor=Math.min(state.dpr,1280/Math.max(state.width,state.height));
+          canvas.width=Math.max(2,Math.round(state.width*factor/2)*2);
+          canvas.height=Math.max(2,Math.round(state.height*factor/2)*2);
+          const stream=canvas.captureStream(30);
+          session={canvas,ctx:canvas.getContext('2d'),stream,width:state.width,height:state.height,startedMusic:false,parts:[],failed:false};
+          if (document.getElementById('recordMusic').checked) {
+            if (!audioCtx) audioCtx=new (window.AudioContext || window.webkitAudioContext)();
+            await audioCtx.resume();
+            recordingAudioBus=audioCtx.createMediaStreamDestination();
+            stream.addTrack(recordingAudioBus.stream.getAudioTracks()[0]);
+            if (!musicPlaying) {session.startedMusic=true;await toggleMusic();}
+          }
+          let recorder;
+          for (const mimeType of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm']) {
+            if (!MediaRecorder.isTypeSupported(mimeType)) continue;
+            try {recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:4500000});break;} catch {}
+          }
+          if (!recorder) throw Error('没有可用的视频编码格式');
+          session.recorder=recorder;recordingSession=session;
+          recorder.ondataavailable=event=>{if(event.data.size)session.parts.push(event.data);};
+          recorder.onerror=()=>{session.failed=true;videoStatus('录制失败，请缩小窗口后重试。');if(recorder.state!=='inactive')recorder.stop();};
+          recorder.onstop=()=>{
+            cleanupRecording(session);
+            if(session.failed || !session.parts.length){videoStatus('未生成视频，请重试。');return;}
+            const blob=new Blob(session.parts,{type:recorder.mimeType});
+            if(recordedVideoUrl)URL.revokeObjectURL(recordedVideoUrl);
+            recordedVideoUrl=URL.createObjectURL(blob);
+            const ext=recorder.mimeType.includes('mp4')?'mp4':'webm';
+            videoDownload.href=recordedVideoUrl;videoDownload.download='Christmas-Tree-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
+            videoDownload.textContent='再次保存视频（'+ext.toUpperCase()+'）';videoDownload.hidden=false;
+            videoDownload.click();
+            videoStatus('视频已生成（'+ext.toUpperCase()+'），可在 Style 面板再次保存。');
+          };
+          renderStep(0);drawRecordingFrame();recorder.start(500);
+          session.start=performance.now();session.duration=Number(document.getElementById('recordDuration').value)*1000;
+          recordBtn.classList.add('recording');recordBtn.textContent='⏹ 停止并保存';
+          document.getElementById('recordDuration').disabled=true;document.getElementById('recordMusic').disabled=true;
+          videoStatus('正在本机录制，可继续旋转、切换主题或查看照片。');
+          session.timer=setInterval(()=>{
+            const elapsed=performance.now()-session.start;
+            videoStatus('录制中 '+Math.min(Math.floor(elapsed/1000),session.duration/1000)+' / '+session.duration/1000+' 秒 · 点击停止并保存');
+            if(elapsed>=session.duration)finishRecording();
+          },250);
+        } catch(error) {
+          if(session)cleanupRecording(session);
+          videoStatus('无法录制：'+error.message);
+        } finally {recordBtn.disabled=false;}
+      }
+      recordBtn.addEventListener('click',startVideoRecording);
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)finishRecording();});
+      window.addEventListener('resize',finishRecording);
 
       // Offline edition: camera and external model loaders removed.
 

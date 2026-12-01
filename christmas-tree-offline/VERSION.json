@@ -2,7 +2,12 @@
   "upstream_repository": "jinlin1010/particle-christmas-tree",
   "upstream_commit": "b982203e2ffdbbdefca8b1903cdaa00e224638ed",
   "upstream_index_sha256": "6c4de6fb12f994638e640985a67650748d602b84a9ab141703e16ad3d72dc440",
-  "offline_index_sha256": "edf9d81f6d3829ebfdbb848d87146b72d5d2def0aaaeb9d329bd60f88e6b75dc",
+  "offline_index_sha256": "b24b3797f9a142b07a042f7416ddceda6c06163994751778f0e3734531be6b37",
   "mode": "offline-no-camera-no-network",
-  "personal_photos_included": false
+  "personal_photos_included": false,
+  "features": [
+    "offline-effects",
+    "local-photos",
+    "local-video-export"
+  ]
 }
