@@ -2,7 +2,7 @@
   "upstream_repository": "jinlin1010/particle-christmas-tree",
   "upstream_commit": "b982203e2ffdbbdefca8b1903cdaa00e224638ed",
   "upstream_index_sha256": "6c4de6fb12f994638e640985a67650748d602b84a9ab141703e16ad3d72dc440",
-  "offline_index_sha256": "7e2ab80561aa8dafff36776a11b599e83be60830c12902b0b549d4846dedaa10",
+  "offline_index_sha256": "69d6966a18bf36ab1e1c4a46cdee81c0b7cd82858d39ecf6b57cca95d087e385",
   "mode": "offline-no-camera-no-network",
   "personal_photos_included": false,
   "features": [
@@ -10,10 +10,17 @@
     "local-photos",
     "local-video-export",
     "hanging-photo-ornaments",
-    "1080p-deterministic-60fps"
+    "1080p-deterministic-60fps",
+    "default-1080p30-hardware-preference"
   ],
   "encoder_dependency": {
     "name": "mediabunny",
     "version": "1.66.5"
+  },
+  "default_export": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "bitrate": 12000000
   }
 }

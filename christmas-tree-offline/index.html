@@ -633,10 +633,10 @@
       <div class="record-options">
         <div class="section-label">1080p 高清导出 · 仅保存到本机</div>
         <label>导出方式 <select id="recordMode"><option value="hd">逐帧高清（推荐）</option><option value="live">实时兼容（依赖设备性能）</option></select></label>
-        <label>高清帧率 <select id="recordFPS"><option value="60">60 帧／秒</option><option value="30">30 帧／秒</option></select></label>
+        <label>高清帧率 <select id="recordFPS"><option value="30" selected>30 帧／秒（推荐，导出更快）</option><option value="60">60 帧／秒（耗时更长）</option></select></label>
         <label>录制时长 <select id="recordDuration"><option value="15">15 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select></label>
         <label><input id="recordMusic" type="checkbox" checked> 包含圣诞音乐</label>
-        <span>高清模式：横屏 1920×1080，竖屏 1080×1920。逐帧生成完整视频，处理较慢时导出会花更长时间。导出期间请保持页面前台，避免调整窗口。</span>
+        <span>默认高清 1080p / 30 帧。横屏 1920×1080，竖屏 1080×1920。较 60 帧减少一半帧数；设备支持时优先硬件编码。导出期间请保持页面前台，避免调整窗口。</span>
         <a id="downloadVideo" hidden>再次保存刚录好的视频</a>
       </div>
       <div class="mobile-quick-actions">
@@ -3362,7 +3362,10 @@ mediabunny/dist/modules/src/index.js:
         recordBtn.disabled=true;videoStatus('正在检查 1080p 编码能力…');
         let session,output,videoSource,audioSource,saved;
         try{
-          if(!await lib.canEncodeVideo('avc',{width,height,frameRate:fps,quality}))throw Error('设备不支持此规格 H.264 编码，请尝试 30 帧或实时兼容模式');
+          const videoConfig={width,height,frameRate:fps,quality,latencyMode:'realtime'};
+          let hardwarePreference='prefer-hardware';
+          if(!await lib.canEncodeVideo('avc',{...videoConfig,hardwareAcceleration:hardwarePreference}))hardwarePreference='no-preference';
+          if(!await lib.canEncodeVideo('avc',{...videoConfig,hardwareAcceleration:hardwarePreference}))throw Error('设备不支持此规格 H.264 编码，请尝试 30 帧或实时兼容模式');
           if(includeMusic && !await lib.canEncodeAudio('aac',{numberOfChannels:2,sampleRate:48000}))throw Error('浏览器不支持 AAC 音频编码，可取消包含音乐后再试');
           const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
           saved={manual:state.manualMode,width:state.width,height:state.height,dpr:state.dpr,music:musicPlaying};
@@ -3377,7 +3380,7 @@ mediabunny/dist/modules/src/index.js:
           recordBtn.disabled=false;recordBtn.classList.add('recording');recordBtn.textContent='✕ 取消导出';setHDControls(true);
           output=new lib.Output({format:new lib.Mp4OutputFormat({fastStart:'in-memory'}),target:new lib.BufferTarget()});
           let packets=0;
-          videoSource=new lib.CanvasSource(canvas,{codec:'avc',quality,keyFrameInterval:2,latencyMode:'quality',onEncodedPacket:()=>packets++});
+          videoSource=new lib.CanvasSource(canvas,{codec:'avc',quality,keyFrameInterval:2,latencyMode:'realtime',hardwareAcceleration:hardwarePreference,onEncodedPacket:()=>packets++});
           output.addVideoTrack(videoSource,{frameRate:fps});
           if(includeMusic){audioSource=new lib.AudioBufferSource({codec:'aac',quality:new lib.Quality({bitrate:192000})});output.addAudioTrack(audioSource);}
           await output.start();
@@ -3399,7 +3402,7 @@ mediabunny/dist/modules/src/index.js:
           if(recordedVideoUrl)URL.revokeObjectURL(recordedVideoUrl);recordedVideoUrl=URL.createObjectURL(blob);
           videoDownload.href=recordedVideoUrl;videoDownload.download='Christmas-Tree-1080p-'+fps+'fps-'+Date.now()+'.mp4';
           videoDownload.textContent='再次保存 1080p '+fps+' 帧 MP4';videoDownload.hidden=false;videoDownload.click();
-          lastHDExport={width,height,fps,frames,encodedFrames:packets,seconds,bytes:blob.size,audio:includeMusic};
+          lastHDExport={width,height,fps,frames,encodedFrames:packets,seconds,bytes:blob.size,audio:includeMusic,hardwarePreference};
           videoStatus('已生成 '+width+'×'+height+' / '+fps+' 帧 MP4，共 '+frames+' 帧，视频仅保存在本机。');
         }catch(error){
           if(output && output.state!=='finalized' && output.state!=='canceled')await output.cancel().catch(()=>{});
