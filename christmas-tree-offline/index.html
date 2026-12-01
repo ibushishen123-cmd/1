@@ -619,7 +619,8 @@
   <div class="controls-wrap">
     <div class="toolbar-btns">
       <button class="pill-btn hide-in-zen mob-secondary" id="btnReplay" title="Replay Opening Animation">🎬 Replay</button>
-      <button class="pill-btn hide-in-zen" id="btnScatter" title="Scatter / Gather Particles">✨ Scatter</button>
+      <button class="pill-btn hide-in-zen" id="btnGather" aria-pressed="true" title="让照片聚合并挂回圣诞树">🎄 照片归树</button>
+      <button class="pill-btn hide-in-zen" id="btnScatter" title="Scatter / Gather Particles">✨ 散开</button>
       <button class="pill-btn hide-in-zen active" id="btnFireworks" title="Toggle Festive Fireworks">🎆 Fireworks</button>
       <button class="pill-btn hide-in-zen mob-secondary" id="btnPhotos" title="Hang Polaroid Photos on Tree">📷 Photos</button>
       <button class="pill-btn hide-in-zen mob-secondary" id="btnMusic" title="Play Christmas Music Box">🎵 Music</button>
@@ -691,9 +692,9 @@
       </div>
 
       <div>
-        <div class="section-label">Polaroid Photo Wall</div>
+        <div class="section-label">照片挂饰 · 最多 18 张</div>
         <div class="row-btns">
-          <button class="mini-btn" id="btnUploadPhotos">📷 Add Photos</button>
+          <button class="mini-btn" id="btnUploadPhotos">📷 添加照片并挂上树</button>
           <button class="mini-btn" id="btnDefaultPhotos">✨ Default</button>
           <button class="mini-btn" id="btnClearPhotos">Clear</button>
         </div>
@@ -2296,10 +2297,10 @@
           const img = new Image();
           img.src = item.url;
           const total = list.length;
-          const hNorm = 0.24 + (idx / Math.max(1, total - 1)) * 0.58;
+          const hNorm = total === 1 ? 0.52 : 0.25 + (idx / Math.max(1, total - 1)) * 0.57;
           const y = TREE_TOP_Y + hNorm * TREE_HEIGHT;
-          const r = hNorm * TREE_RADIUS * 1.04 + 6;
-          const angle = idx * 2.39996 + 0.4;
+          const r = hNorm * TREE_RADIUS * 0.86;
+          const angle = idx * 2.39996 - state.rotY - Math.PI / 2;
           // Foreground Surge positions in Chaos/Scatter mode (wide organic constellation, zero grid look!)
           const spreadCols = [-420, -210, 15, 225, 425, -320, -110, 130, 340];
           const spreadRows = [-85, 115, -105, 125, -60, 195, 25, -15, 185];
@@ -2350,7 +2351,9 @@
           caption: formatPhotoCaption(file.name, i)
         }));
         setPolaroidItems(items);
-        showToast(`Hung ${list.length} Polaroid photos on the tree! Tap any photo to zoom.`, 3400);
+        setScatter(false);
+        closePhotoModal();
+        showToast(`已将 ${list.length} 张照片挂上圣诞树，可拖动旋转或点击照片查看。`, 3400);
       }
 
       const photoModal = document.getElementById('photoModal');
@@ -2677,59 +2680,25 @@
             pf.depth = p.depth;
             const isHovered = hoverPhoto === pf;
 
-            if (sFrac < 0.24) {
-              // TREE MODE: Ultra-delicate glowing stardust pearl motes tucked naturally into the tree garland
-              const orbVis = isHovered ? 1.0 : (p.depth > camDist + 12 ? 0.0 : (p.depth > camDist - 12 ? 0.48 : 0.88));
-              if (orbVis <= 0.02) { pf.screenRect = null; continue; }
-
-              const rDot = 4.6 * p.scale * (isHovered ? 1.55 : 1.0) * (0.4 + 0.6 * bellFade);
-              const hitR = Math.max(14, rDot * 3.0);
-              pf.screenRect = { x: p.sx - hitR, y: p.sy - hitR, w: hitR * 2, h: hitR * 2 };
-
-              const orbCol = theme.giftColors[idx % theme.giftColors.length];
-              const pulse = 0.72 + 0.28 * Math.sin(state.time * 2.6 + idx * 1.7);
-              ovCtx.save();
-              ovCtx.globalCompositeOperation = 'lighter';
-              ovCtx.translate(p.sx, p.sy);
-              ovCtx.globalAlpha = orbVis * bellFade * fade * pulse;
-
-              // Warm soft stardust core + gentle atmospheric bloom (same optical curve as WebGL points)
-              const halo = ovCtx.createRadialGradient(0, 0, 0.2, 0, 0, rDot * 2.6);
-              halo.addColorStop(0, '#ffffff');
-              halo.addColorStop(0.22, hexToRgba('#fff4d8', isHovered ? 0.92 : 0.72));
-              halo.addColorStop(0.50, hexToRgba(orbCol, isHovered ? 0.65 : 0.34));
-              halo.addColorStop(1, 'rgba(0,0,0,0)');
-              ovCtx.fillStyle = halo;
-              ovCtx.beginPath(); ovCtx.arc(0, 0, rDot * 2.6, 0, Math.PI * 2); ovCtx.fill();
-
-              // 3 tiny orbiting stardust firefly specks
-              for (let m = 0; m < 3; m++) {
-                const ma = state.time * 1.2 + idx * 1.1 + (m / 3) * Math.PI * 2;
-                const mr = rDot * (1.15 + 0.35 * Math.sin(state.time * 1.8 + m));
-                const mx = Math.cos(ma) * mr;
-                const my = Math.sin(ma) * mr * 0.75;
-                ovCtx.fillStyle = m === 0 ? '#ffffff' : hexToRgba(orbCol, 0.85);
-                ovCtx.beginPath();
-                ovCtx.arc(mx, my, Math.max(0.75, 1.05 * p.scale), 0, Math.PI * 2);
-                ovCtx.fill();
-              }
-              ovCtx.restore();
-            }
-
-            if (popSpring > 0.02) {
+            { // Photos remain visible as hanging frames in tree mode.
               // SCATTER MODE: Hero Polaroid Photo Frames POP OUT & SURGE FORWARD into foreground!
               const natW = pf.img.naturalWidth || 1;
               const natH = pf.img.naturalHeight || 1;
               const imgRatio = Math.max(0.68, Math.min(1.45, natW / natH));
               const hoverBoost = isHovered ? 1.20 : 1.0;
               const scTarget = isPortrait ? 68 : 88;
-              const baseScale = (scTarget * popSpring) * p.scale * hoverBoost;
+              const treeSize = Math.max(48, 78 - Math.max(0, photoFrames.length - 8) * 2.5);
+              const morph = Math.min(1, Math.max(0, popSpring));
+              const baseScale = (treeSize + (scTarget - treeSize) * morph) * p.scale * hoverBoost;
               const imgW = imgRatio >= 1 ? baseScale * 0.94 : baseScale * 0.94 * imgRatio;
               const imgH = imgRatio >= 1 ? (baseScale * 0.94) / imgRatio : baseScale * 0.94;
               const pad = Math.max(imgW, imgH) * 0.095;
               const cardW = imgW + pad * 2;
               const cardH = imgH + pad * 3.4;
-              const depthFade = isHovered ? 1.0 : (p.depth > camDist + 30 ? 0.62 : 0.99);
+              const treeVisibility = p.depth > camDist + 16 ? 0 : 0.99;
+              const scatterVisibility = p.depth > camDist + 30 ? 0.62 : 0.99;
+              const depthFade = treeVisibility + (scatterVisibility - treeVisibility) * morph;
+              if (depthFade < 0.03) { pf.screenRect = null; continue; }
               pf.screenRect = { x: p.sx - cardW * 0.5, y: p.sy - cardH * 0.5, w: cardW, h: cardH };
 
               ovCtx.save();
@@ -2737,7 +2706,18 @@
               ovCtx.translate(p.sx, p.sy);
               const sway = pf.tilt * 0.35 + Math.sin(state.time * 1.4 + idx) * 0.04;
               ovCtx.rotate(isHovered ? sway * 0.3 : sway);
-              ovCtx.globalAlpha = depthFade * fade * Math.min(1, popRaw * 1.6);
+              ovCtx.globalAlpha = depthFade * fade;
+              // A gold thread, attachment bead and bow make the photo a tree ornament.
+              const thread = Math.max(7, 20 * p.scale) * (1 - sFrac);
+              if (thread > 0.3) {
+                const top = -cardH * 0.5;
+                ovCtx.strokeStyle = hexToRgba(theme.accent, 0.95);
+                ovCtx.lineWidth = Math.max(1, 1.5 * p.scale);
+                ovCtx.beginPath();ovCtx.moveTo(0, top-thread);ovCtx.lineTo(0,top);ovCtx.stroke();
+                ovCtx.fillStyle = '#ffe4a3';ovCtx.beginPath();ovCtx.arc(0,top-thread,Math.max(1.4,2*p.scale),0,Math.PI*2);ovCtx.fill();
+                const bow = Math.max(3,5*p.scale);
+                ovCtx.beginPath();ovCtx.moveTo(0,top);ovCtx.bezierCurveTo(-bow*2,top-bow*2,-bow*2,top+bow,0,top);ovCtx.bezierCurveTo(bow*2,top-bow*2,bow*2,top+bow,0,top);ovCtx.stroke();
+              }
 
               ovCtx.shadowColor = hexToRgba(theme.accent, isHovered ? 0.92 : 0.64);
               ovCtx.shadowBlur = (isHovered ? 26 : 16) * p.scale;
@@ -2914,7 +2894,12 @@
 
       ovCanvas.addEventListener('dblclick', toggleScatter);
 
+      document.getElementById('btnGather').addEventListener('click', () => {
+        setScatter(false);closePhotoModal();
+        showToast('照片正在汇聚到圣诞树上，可拖动查看每一面。');
+      });
       function setScatter(on) {
+        document.getElementById('btnGather').setAttribute('aria-pressed',String(!on));
         state.targetScatter = on ? 1 : 0;
         document.getElementById('btnScatter').classList.toggle('active', on);
         document.getElementById('dockScatter').classList.toggle('active', on);
@@ -3282,6 +3267,7 @@
       // Offline edition: camera and external model loaders removed.
 
       window.__treeDemo = {
+        photoLayout() {return {scatter:state.scatter,count:photoFrames.length,frames:photoFrames.map(p=>({tree:{x:p.tx,y:p.ty,z:p.tz},rect:p.screenRect,depth:p.depth}))};},
         enableManual() { state.manualMode = true; },
         step(dt) { renderStep(dt); },
         setTheme(k) { applyTheme(k); },
